@@ -1,0 +1,26 @@
+import { createRouter } from '../utils/router.js';
+import { wrap } from '../utils/http.js';
+import { authenticate, requireRole } from '../middleware/auth.js';
+import { ROLES } from '../constants/enums.js';
+import * as c from '../controllers/admin.controller.js';
+
+const r = createRouter('/api/admin');
+r.router.use(authenticate, requireRole(ROLES.ADMIN));
+r.post('/announcements', wrap(c.announce));
+r.get('/teachers', wrap(c.teachers));
+r.get('/stats', wrap(c.stats));
+r.get('/events', wrap(c.events));
+r.get('/system-status', wrap(c.systemStatus));
+r.get('/users', wrap(c.users));
+r.patch('/users/:userId', wrap(c.updateUser));
+r.get('/videos', wrap(c.videos));
+r.get('/feedback', wrap(c.feedbackList));
+r.get('/feedback/:id', wrap(c.feedbackGet));
+r.patch('/feedback/:id', wrap(c.feedbackUpdate));
+r.get('/feedback/:id/attachments/:attId', wrap(c.feedbackAttachment));
+r.get('/ai-settings', wrap(c.aiGet));
+r.put('/ai-settings', wrap(c.aiUpdate));
+r.post('/ai-settings/refresh-models', wrap(c.aiModelsRefresh));
+r.post('/ai-settings/test', wrap(c.aiTest));
+r.post('/ai-settings/reindex', wrap(c.aiReindex));
+export default r.router;

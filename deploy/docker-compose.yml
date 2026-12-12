@@ -1,0 +1,77 @@
+# FocusFlow 正式環境。對外只有 127.0.0.1:8080（由主機上的 cloudflared 以 Cloudflare Tunnel 接出）；
+# 資料庫只在內部網路，不對外開埠。所有容器：非 root、唯讀根檔案系統、移除全部 capability。
+name: focusflow
+services:
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_superuser
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --data-checksums"
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+      APP_DB_PASSWORD_FILE: /run/secrets/app_db
+    secrets: [pg_superuser, app_db]
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    networks: [internal]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, FOWNER, DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d focusflow"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    shm_size: 128mb
+    mem_limit: 600m
+
+  api:
+    build: ../backend
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+    env_file: [.env]
+    environment:
+      NODE_ENV: production
+      PORT: "4000"
+      DATABASE_URL: postgres://focusflow_app:${APP_DB_PASSWORD}@postgres:5432/focusflow
+      UPLOAD_DIR: /data/uploads
+      TRUST_PROXY: "2"
+      FORCE_HTTPS: "true"
+      RATE_LIMIT_ENABLED: "true"
+      CORS_ORIGINS: ${PUBLIC_BASE_URL}
+      AI_PROVIDER: gemini
+    volumes:
+      - uploads:/data/uploads
+    read_only: true
+    tmpfs: [/tmp]
+    networks: [internal, edge]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 500m
+
+  web:
+    build:
+      context: ../frontend
+    restart: unless-stopped
+    depends_on: [api]
+    ports: ["127.0.0.1:8080:8080"]
+    read_only: true
+    tmpfs: [/tmp, /var/cache/nginx, /var/run]
+    networks: [edge]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+
+secrets:
+  pg_superuser: { file: ./secrets/pg_superuser }
+  app_db: { file: ./secrets/app_db }
+
+volumes:
+  pgdata:
+  uploads:
+
+networks:
+  internal: { internal: true }   # 資料庫專用，無法對外連線
+  edge: {}

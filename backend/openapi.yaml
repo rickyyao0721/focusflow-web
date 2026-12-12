@@ -1,0 +1,554 @@
+openapi: 3.0.3
+info:
+  title: FocusFlow API
+  version: 0.1.0
+  description: FocusFlow AI 教學影片問答系統 REST API（M1：帳號、個人資料、通知；M2：課程、修課名單、存取授權；M3 以後：影片、問答、LINE、通知、儀表板、管理後台、短影音、問題回報）。
+servers:
+  - url: /
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  schemas:
+    Error:
+      type: object
+      properties:
+        success: { type: boolean, example: false }
+        error:
+          type: object
+          properties: { code: { type: string }, message: { type: string } }
+    User:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        email: { type: string }
+        school: { type: string, nullable: true, maxLength: 100 }
+        department: { type: string, nullable: true, maxLength: 100 }
+        role: { type: string, enum: [admin, teacher, student] }
+        isActive: { type: boolean }
+        hasAvatar: { type: boolean }
+        lineBound: { type: boolean }
+  responses:
+    Err: { description: 錯誤, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+paths:
+  /api/auth/register:
+    post:
+      summary: 學生自助註冊（FR-01）
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [name, email, password], properties: { name: { type: string }, email: { type: string }, password: { type: string, minLength: 8 }, school: { type: string, maxLength: 100 }, department: { type: string, maxLength: 100 } } } } } }
+      responses: { '201': { description: 註冊成功並取得 token }, '400': { $ref: '#/components/responses/Err' }, '409': { $ref: '#/components/responses/Err' } }
+  /api/auth/login:
+    post:
+      summary: 學生/教師登入（FR-02）
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [email, password, role], properties: { email: { type: string }, password: { type: string }, role: { type: string, enum: [student, teacher] } } } } } }
+      responses: { '200': { description: 登入成功 }, '401': { $ref: '#/components/responses/Err' }, '403': { $ref: '#/components/responses/Err' }, '423': { $ref: '#/components/responses/Err' } }
+  /api/auth/admin/login:
+    post:
+      summary: 管理員入口登入（FR-04）
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [email, password], properties: { email: { type: string }, password: { type: string } } } } } }
+      responses: { '200': { description: 登入成功 }, '401': { $ref: '#/components/responses/Err' }, '403': { $ref: '#/components/responses/Err' }, '423': { $ref: '#/components/responses/Err' } }
+  /api/auth/forgot-password:
+    post:
+      summary: 寄送 6 位數重設驗證碼（FR-03）
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [email], properties: { email: { type: string } } } } } }
+      responses: { '200': { description: 已受理（不透露 Email 是否存在） }, '429': { $ref: '#/components/responses/Err' } }
+  /api/auth/reset-password:
+    post:
+      summary: 以驗證碼重設密碼（FR-03）
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [email, code, newPassword], properties: { email: { type: string }, code: { type: string }, newPassword: { type: string } } } } } }
+      responses: { '200': { description: 重設成功 }, '400': { $ref: '#/components/responses/Err' } }
+  /api/me:
+    get:
+      summary: 目前使用者資料
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: OK }, '401': { $ref: '#/components/responses/Err' } }
+    patch:
+      summary: 修改姓名、Email、密碼（變更 Email 或密碼須帶 currentPassword）（FR-03）
+      security: [{ bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { name: { type: string }, email: { type: string }, currentPassword: { type: string }, newPassword: { type: string } } } } } }
+      responses: { '200': { description: OK }, '401': { $ref: '#/components/responses/Err' }, '409': { $ref: '#/components/responses/Err' } }
+  /api/me/avatar:
+    put:
+      summary: 上傳頭像（JPEG/PNG/WebP，1 MiB 內）
+      security: [{ bearerAuth: [] }]
+      requestBody: { content: { multipart/form-data: { schema: { type: object, properties: { avatar: { type: string, format: binary } } } } } }
+      responses: { '200': { description: OK }, '400': { $ref: '#/components/responses/Err' }, '413': { $ref: '#/components/responses/Err' } }
+    get:
+      summary: 讀取本人頭像（僅本人）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 圖片位元組 }, '404': { $ref: '#/components/responses/Err' } }
+  /api/me/notifications:
+    get:
+      summary: 站內通知列表與未讀數（FR-18）
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer } }
+        - { name: unread, in: query, schema: { type: boolean } }
+      responses: { '200': { description: OK } }
+  /api/me/notifications/read-all:
+    post:
+      summary: 全部標為已讀
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: OK } }
+  /api/me/notifications/{id}/read:
+    post:
+      summary: 單筆標為已讀
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: OK }, '404': { $ref: '#/components/responses/Err' } }
+  /api/admin/announcements:
+    post:
+      summary: 對所有啟用中學生發送系統公告（FR-18，僅管理員）
+      security: [{ bearerAuth: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [title, content], properties: { title: { type: string }, content: { type: string }, urgent: { type: boolean } } } } } }
+      responses: { '201': { description: 已發送 }, '403': { $ref: '#/components/responses/Err' } }
+  /api/admin/teachers:
+    get:
+      summary: 啟用中的教師清單（管理員建立課程時指定授課教師，僅管理員）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: OK }, '403': { $ref: '#/components/responses/Err' } }
+  /api/courses:
+    get:
+      summary: 課程列表（教師=自己的課、管理員=全部、學生=有效修課且已發布）（FR-05、FR-07）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: OK } }
+    post:
+      summary: 建立課程，預設 draft（教師；管理員須帶 teacherId）（FR-05）
+      security: [{ bearerAuth: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [title], properties: { title: { type: string }, description: { type: string }, status: { type: string, enum: [draft, published, archived] }, teacherId: { type: string } } } } } }
+      responses: { '201': { description: 已建立 }, '400': { $ref: '#/components/responses/Err' }, '403': { $ref: '#/components/responses/Err' } }
+  /api/courses/{courseId}:
+    parameters: [{ name: courseId, in: path, required: true, schema: { type: string } }]
+    get:
+      summary: 課程詳情（可管理者，或有效修課且課程已發布的學生）（FR-07）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: OK }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' } }
+    patch:
+      summary: 修改名稱、說明、狀態（管理員另可更換授課教師）（FR-05）
+      security: [{ bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { title: { type: string }, description: { type: string }, status: { type: string, enum: [draft, published, archived] }, teacherId: { type: string } } } } } }
+      responses: { '200': { description: OK }, '400': { $ref: '#/components/responses/Err' }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' } }
+    delete:
+      summary: 刪除課程與其全部修課紀錄（FR-05）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 已刪除 }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' } }
+  /api/courses/{courseId}/enrollments:
+    parameters: [{ name: courseId, in: path, required: true, schema: { type: string } }]
+    get:
+      summary: 修課名單（含有效與已撤銷紀錄）（FR-06）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: OK }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' } }
+    post:
+      summary: 以學生完整 Email 指派修課，重複指派不產生重複紀錄（FR-06）
+      security: [{ bearerAuth: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [email], properties: { email: { type: string } } } } } }
+      responses: { '201': { description: 已指派 }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' } }
+  /api/courses/{courseId}/enrollments/import:
+    parameters: [{ name: courseId, in: path, required: true, schema: { type: string } }]
+    post:
+      summary: 匯入名單（姓名、Email、學號；單次最多 200 筆），回傳 created、enrolled、skipped（FR-06）
+      security: [{ bearerAuth: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [rows], properties: { rows: { type: array, maxItems: 200, items: { type: object, properties: { name: { type: string }, email: { type: string }, school: { type: string }, department: { type: string }, studentNo: { type: string } } } } } } } } }
+      responses: { '200': { description: 逐列處理結果 }, '400': { $ref: '#/components/responses/Err' }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' } }
+  /api/courses/{courseId}/enrollments/{studentId}:
+    parameters:
+      - { name: courseId, in: path, required: true, schema: { type: string } }
+      - { name: studentId, in: path, required: true, schema: { type: string } }
+    delete:
+      summary: 撤銷修課（保留紀錄並清除該生 LINE 課程範圍）（FR-06）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 已撤銷 }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' } }
+  /api/me/dashboard:
+    get:
+      summary: 三種角色各自的儀表板（FR-19）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 } }
+  /api/admin/stats:
+    get:
+      summary: 全站使用統計（FR-19，僅管理員）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' } }
+  /api/admin/events:
+    get:
+      summary: 近期使用事件（FR-19，僅管理員）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' } }
+  /api/admin/system-status:
+    get:
+      summary: 系統服務狀態；mock 或未設定的服務不視為正常（FR-19、NFR-12）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' } }
+  /api/admin/users:
+    get:
+      summary: 使用者清單，可依姓名/Email 與角色篩選（FR-19）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '400': { $ref: '#/components/responses/Err' }, '403': { $ref: '#/components/responses/Err' } }
+  /api/admin/users/{userId}:
+    parameters:
+      - { name: userId, in: path, required: true, schema: { type: string } }
+    patch:
+      summary: 維護姓名、角色、啟用狀態；不可改自己（FR-19）
+      security: [{ bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { name: { type: string }, role: { type: string }, isActive: { type: boolean } } } } } }
+      responses: { '200': { description: 成功 }, '400': { $ref: '#/components/responses/Err' }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' }, '409': { $ref: '#/components/responses/Err' } }
+  /api/admin/videos:
+    get:
+      summary: 全部影片與處理狀態，可依課程/狀態篩選（FR-19）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '400': { $ref: '#/components/responses/Err' }, '403': { $ref: '#/components/responses/Err' } }
+  /api/admin/feedback:
+    get:
+      summary: 問題回報清單，可依狀態篩選（FR-23，僅管理員）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '400': { $ref: '#/components/responses/Err' }, '403': { $ref: '#/components/responses/Err' } }
+  /api/admin/feedback/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      summary: 問題回報詳情（FR-23）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '400': { $ref: '#/components/responses/Err' }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' } }
+    patch:
+      summary: 更新處理狀態（open/in_progress/resolved/closed）與備註（FR-23）
+      security: [{ bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { status: { type: string }, adminNote: { type: string } } } } } }
+      responses: { '200': { description: 成功 }, '400': { $ref: '#/components/responses/Err' }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' } }
+  /api/admin/feedback/{id}/attachments/{attId}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+      - { name: attId, in: path, required: true, schema: { type: string } }
+    get:
+      summary: 讀取回報截圖（僅管理員）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' } }
+  /api/admin/ai-settings:
+    get:
+      summary: 讀取 AI 設定（目前供應商、模型、可用模型清單；不含金鑰，僅管理員）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' } }
+    put:
+      summary: 切換 AI 供應商與問答／腳本模型（立即生效並寫入稽核紀錄，僅管理員）
+      security: [{ bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { provider: { type: string, enum: [mock, gemini] }, answerModel: { type: string }, scriptModel: { type: string }, transcribeModel: { type: string }, embeddingModel: { type: string } } } } } }
+      responses: { '200': { description: 成功 }, '400': { $ref: '#/components/responses/Err' }, '403': { $ref: '#/components/responses/Err' } }
+  /api/admin/ai-settings/refresh-models:
+    post:
+      summary: 重新向供應商取得可用模型清單（僅管理員）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' } }
+  /api/admin/ai-settings/reindex:
+    post:
+      summary: 以目前向量模型重建所有逐字稿向量索引（背景執行，狀態見 GET /api/admin/ai-settings 的 reindex；僅管理員）
+      security: [{ bearerAuth: [] }]
+      responses: { '202': { description: 已開始 }, '400': { $ref: '#/components/responses/Err' }, '403': { $ref: '#/components/responses/Err' } }
+  /api/admin/ai-settings/test:
+    post:
+      summary: 以目前選定的模型各發一次極短請求，測試金鑰與模型是否可用（僅管理員）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '400': { $ref: '#/components/responses/Err' }, '403': { $ref: '#/components/responses/Err' } }
+  /api/videos/{videoId}/stream:
+    parameters:
+      - { name: videoId, in: path, required: true, schema: { type: string } }
+    get:
+      summary: 串流本機影片，支援 Range；可用 ?access_token= 供 video 標籤使用（FR-07）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '206': { description: 成功 }, '401': { $ref: '#/components/responses/Err' }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' } }
+  /api/internal/videos/{videoId}/start:
+    parameters:
+      - { name: videoId, in: path, required: true, schema: { type: string } }
+    post:
+      summary: 處理回報：開始處理（X-Processing-Secret，NFR-02）
+      description: 需帶 X-Processing-Secret 標頭
+      responses: { '200': { description: 成功 }, '401': { $ref: '#/components/responses/Err' }, '409': { $ref: '#/components/responses/Err' } }
+  /api/internal/videos/{videoId}/complete:
+    parameters:
+      - { name: videoId, in: path, required: true, schema: { type: string } }
+    post:
+      summary: 處理回報：完成（可附 durationSec、segments；重送冪等）
+      description: 需帶 X-Processing-Secret 標頭
+      requestBody: { content: { application/json: { schema: { type: object, properties: { durationSec: { type: number }, segments: { type: array } } } } } }
+      responses: { '200': { description: 成功 }, '401': { $ref: '#/components/responses/Err' }, '409': { $ref: '#/components/responses/Err' } }
+  /api/internal/videos/{videoId}/fail:
+    parameters:
+      - { name: videoId, in: path, required: true, schema: { type: string } }
+    post:
+      summary: 處理回報：失敗（重送冪等；已完成者不被覆蓋）
+      description: 需帶 X-Processing-Secret 標頭
+      requestBody: { content: { application/json: { schema: { type: object, properties: { errorMessage: { type: string }, errorCode: { type: string } } } } } }
+      responses: { '200': { description: 成功 }, '401': { $ref: '#/components/responses/Err' }, '409': { $ref: '#/components/responses/Err' } }
+  /api/courses/{courseId}/videos:
+    parameters:
+      - { name: courseId, in: path, required: true, schema: { type: string } }
+    get:
+      summary: 課程影片清單（管理者含處理狀態；學生只看已完成）（FR-07）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' } }
+  /api/courses/{courseId}/videos/youtube:
+    parameters:
+      - { name: courseId, in: path, required: true, schema: { type: string } }
+    post:
+      summary: 加入 YouTube 連結，同課程不得重複（FR-08）
+      security: [{ bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { url: { type: string }, title: { type: string }, transcript: { type: string } } } } } }
+      responses: { '201': { description: 成功 }, '400': { $ref: '#/components/responses/Err' }, '403': { $ref: '#/components/responses/Err' }, '409': { $ref: '#/components/responses/Err' } }
+  /api/courses/{courseId}/video-batches:
+    parameters:
+      - { name: courseId, in: path, required: true, schema: { type: string } }
+    get:
+      summary: 課程的上傳批次（FR-09）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' } }
+    post:
+      summary: 一次上傳最多 10 支本機影片（multipart： files、titles、transcripts）（FR-08、FR-09）
+      security: [{ bearerAuth: [] }]
+      requestBody: { content: { multipart/form-data: { schema: { type: object } } } }
+      responses: { '201': { description: 成功 }, '400': { $ref: '#/components/responses/Err' }, '403': { $ref: '#/components/responses/Err' } }
+  /api/video-batches/{batchId}:
+    parameters:
+      - { name: batchId, in: path, required: true, schema: { type: string } }
+    get:
+      summary: 批次與各支影片狀態（FR-09）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' } }
+  /api/video-batches/{batchId}/items/{itemId}/retry:
+    parameters:
+      - { name: batchId, in: path, required: true, schema: { type: string } }
+      - { name: itemId, in: path, required: true, schema: { type: string } }
+    post:
+      summary: 重試失敗的批次項目（FR-09）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' }, '409': { $ref: '#/components/responses/Err' } }
+  /api/courses/{courseId}/faqs:
+    parameters:
+      - { name: courseId, in: path, required: true, schema: { type: string } }
+    get:
+      summary: 常見問題快取清單（FR-16）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' } }
+    delete:
+      summary: 手動清除課程 FAQ 快取（FR-16）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' } }
+  /api/courses/{courseId}/videos/{videoId}:
+    parameters:
+      - { name: courseId, in: path, required: true, schema: { type: string } }
+      - { name: videoId, in: path, required: true, schema: { type: string } }
+    delete:
+      summary: 解除影片掛載，不刪影片；最後一門不可解除（FR-11）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' }, '409': { $ref: '#/components/responses/Err' } }
+  /api/videos/{videoId}:
+    parameters:
+      - { name: videoId, in: path, required: true, schema: { type: string } }
+    get:
+      summary: 影片詳情（FR-07）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' } }
+    delete:
+      summary: 刪除影片並移除片段、FAQ、檔案（FR-11）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' } }
+  /api/videos/{videoId}/transcript:
+    parameters:
+      - { name: videoId, in: path, required: true, schema: { type: string } }
+    get:
+      summary: 影片逐字稿（依時間排序，含 startSec／endSec），供播放頁顯示並跳轉
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' } }
+  /api/videos/{videoId}/mount:
+    parameters:
+      - { name: videoId, in: path, required: true, schema: { type: string } }
+    post:
+      summary: 掛載影片到另一門可管理的課程（FR-11）
+      security: [{ bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { courseId: { type: string } } } } } }
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' } }
+  /api/videos/{videoId}/retry:
+    parameters:
+      - { name: videoId, in: path, required: true, schema: { type: string } }
+    post:
+      summary: 失敗的影片重新排入處理（FR-10）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' }, '409': { $ref: '#/components/responses/Err' } }
+  /api/videos/{videoId}/youtube-retry:
+    parameters:
+      - { name: videoId, in: path, required: true, schema: { type: string } }
+    post:
+      summary: 手動重試 YouTube 自動上傳（僅可安全重試時）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' }, '409': { $ref: '#/components/responses/Err' } }
+  /api/videos/{videoId}/open:
+    parameters:
+      - { name: videoId, in: path, required: true, schema: { type: string } }
+    post:
+      summary: 學生開啟影片事件（FR-12）
+      security: [{ bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { courseId: { type: string } } } } } }
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' } }
+  /api/videos/{videoId}/watch:
+    parameters:
+      - { name: videoId, in: path, required: true, schema: { type: string } }
+    post:
+      summary: 回報觀看百分比；達 80% 才記錄完成並更新進度（FR-12）
+      security: [{ bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { courseId: { type: string }, percent: { type: number } } } } } }
+      responses: { '200': { description: 成功 }, '400': { $ref: '#/components/responses/Err' }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' } }
+  /api/qa/usage:
+    get:
+      summary: 今日提問用量（FR-13）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '401': { $ref: '#/components/responses/Err' } }
+  /api/courses/{courseId}/conversations:
+    parameters:
+      - { name: courseId, in: path, required: true, schema: { type: string } }
+    post:
+      summary: 建立課程對話（FR-13）
+      security: [{ bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { title: { type: string } } } } } }
+      responses: { '201': { description: 成功 }, '403': { $ref: '#/components/responses/Err' } }
+    get:
+      summary: 我的課程對話清單（FR-13）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' } }
+  /api/conversations/{conversationId}:
+    parameters:
+      - { name: conversationId, in: path, required: true, schema: { type: string } }
+    get:
+      summary: 對話歷史訊息與用量（FR-13）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' } }
+  /api/conversations/{conversationId}/messages:
+    parameters:
+      - { name: conversationId, in: path, required: true, schema: { type: string } }
+    post:
+      summary: 提問；回覆含狀態與引用片段（FR-13～FR-16）
+      security: [{ bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { content: { type: string } } } } } }
+      responses: { '201': { description: 成功 }, '400': { $ref: '#/components/responses/Err' }, '403': { $ref: '#/components/responses/Err' }, '429': { $ref: '#/components/responses/Err' }, '502': { $ref: '#/components/responses/Err' } }
+  /api/conversations/{conversationId}/messages/{messageId}/retry:
+    parameters:
+      - { name: conversationId, in: path, required: true, schema: { type: string } }
+      - { name: messageId, in: path, required: true, schema: { type: string } }
+    post:
+      summary: 重新產生失敗的回答（FR-13）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' }, '409': { $ref: '#/components/responses/Err' }, '429': { $ref: '#/components/responses/Err' }, '502': { $ref: '#/components/responses/Err' } }
+  /api/line/webhook:
+    post:
+      summary: LINE Webhook（須帶 X-Line-Signature，以原始 body 驗簽）（FR-17、NFR-02）
+      requestBody: { content: { application/json: { schema: { type: object, properties: { events: { type: array } } } } } }
+      responses: { '200': { description: 成功 }, '401': { $ref: '#/components/responses/Err' }, '500': { $ref: '#/components/responses/Err' } }
+  /api/me/line/bind-token:
+    post:
+      summary: 取得一次性 LINE 綁定碼（10 分鐘；可帶 courseId 作為課程 QR）（FR-17）
+      security: [{ bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { courseId: { type: string } } } } } }
+      responses: { '201': { description: 成功 }, '403': { $ref: '#/components/responses/Err' } }
+  /api/me/line:
+    delete:
+      summary: 解除 LINE 綁定（FR-17）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' } }
+  /api/feedback:
+    post:
+      summary: 提交問題回報（multipart，最多 3 張截圖）（FR-23）
+      security: [{ bearerAuth: [] }]
+      requestBody: { content: { multipart/form-data: { schema: { type: object, required: [category, severity, description], properties: { category: { type: string }, severity: { type: string }, description: { type: string }, pageContext: { type: string }, courseVideoName: { type: string }, attachments: { type: array, maxItems: 3, items: { type: string, format: binary } } } } } } }
+      responses: { '201': { description: 成功 }, '400': { $ref: '#/components/responses/Err' }, '403': { $ref: '#/components/responses/Err' }, '413': { $ref: '#/components/responses/Err' } }
+  /api/shorts:
+    get:
+      summary: 學生短影音牆，游標分頁（FR-20）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '400': { $ref: '#/components/responses/Err' }, '403': { $ref: '#/components/responses/Err' } }
+  /api/shorts/{assetId}/view:
+    parameters:
+      - { name: assetId, in: path, required: true, schema: { type: string } }
+    post:
+      summary: 記錄短影音觀看（FR-20）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' } }
+  /api/short-assets/{assetId}/file:
+    parameters:
+      - { name: assetId, in: path, required: true, schema: { type: string } }
+    get:
+      summary: 成品影片檔（課程管理者，或已上架且有權限的學生）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '206': { description: 成功 }, '401': { $ref: '#/components/responses/Err' }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' } }
+  /api/courses/{courseId}/short-scripts/candidates:
+    parameters:
+      - { name: courseId, in: path, required: true, schema: { type: string } }
+    get:
+      summary: 候選主題（FR-21；功能未啟用回 404）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' } }
+  /api/courses/{courseId}/short-scripts:
+    parameters:
+      - { name: courseId, in: path, required: true, schema: { type: string } }
+    get:
+      summary: 腳本清單（FR-21）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' } }
+    post:
+      summary: 選定主題並凍結證據（FR-21）
+      security: [{ bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { topicKey: { type: string } } } } } }
+      responses: { '201': { description: 成功 }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' }, '422': { $ref: '#/components/responses/Err' } }
+  /api/courses/{courseId}/short-assets:
+    parameters:
+      - { name: courseId, in: path, required: true, schema: { type: string } }
+    get:
+      summary: 成品清單（FR-22）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' } }
+  /api/short-scripts/{scriptId}:
+    parameters:
+      - { name: scriptId, in: path, required: true, schema: { type: string } }
+    get:
+      summary: 腳本詳情（FR-21）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' } }
+  /api/short-scripts/{scriptId}/generate:
+    parameters:
+      - { name: scriptId, in: path, required: true, schema: { type: string } }
+    post:
+      summary: 生成腳本版本，只引用凍結證據（FR-21）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' }, '409': { $ref: '#/components/responses/Err' }, '422': { $ref: '#/components/responses/Err' }, '502': { $ref: '#/components/responses/Err' } }
+  /api/short-scripts/{scriptId}/review:
+    parameters:
+      - { name: scriptId, in: path, required: true, schema: { type: string } }
+    post:
+      summary: 要求修改或放棄主題（FR-21）
+      security: [{ bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { decision: { type: string }, feedbackType: { type: string }, feedback: { type: string }, reason: { type: string } } } } } }
+      responses: { '200': { description: 成功 }, '400': { $ref: '#/components/responses/Err' }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' }, '409': { $ref: '#/components/responses/Err' } }
+  /api/short-scripts/{scriptId}/assets:
+    parameters:
+      - { name: scriptId, in: path, required: true, schema: { type: string } }
+    post:
+      summary: 上傳成品（multipart：file、title、aiDisclosure、consent）（FR-22）
+      security: [{ bearerAuth: [] }]
+      requestBody: { content: { multipart/form-data: { schema: { type: object } } } }
+      responses: { '201': { description: 成功 }, '400': { $ref: '#/components/responses/Err' }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' }, '409': { $ref: '#/components/responses/Err' }, '413': { $ref: '#/components/responses/Err' } }
+  /api/short-assets/{assetId}:
+    parameters:
+      - { name: assetId, in: path, required: true, schema: { type: string } }
+    get:
+      summary: 成品詳情（FR-22）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' } }
+  /api/short-assets/{assetId}/review:
+    parameters:
+      - { name: assetId, in: path, required: true, schema: { type: string } }
+    post:
+      summary: 審核成品：approve 或 reject（FR-22）
+      security: [{ bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { decision: { type: string }, generationVersion: { type: integer }, reasons: { type: array }, note: { type: string } } } } } }
+      responses: { '200': { description: 成功 }, '400': { $ref: '#/components/responses/Err' }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' }, '409': { $ref: '#/components/responses/Err' } }
+  /api/short-assets/{assetId}/youtube-retry:
+    parameters:
+      - { name: assetId, in: path, required: true, schema: { type: string } }
+    post:
+      summary: 重試成品 YouTube 上傳（僅可安全重試時）
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: 成功 }, '403': { $ref: '#/components/responses/Err' }, '404': { $ref: '#/components/responses/Err' }, '409': { $ref: '#/components/responses/Err' } }
