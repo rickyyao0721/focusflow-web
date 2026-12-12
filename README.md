@@ -7,7 +7,7 @@ AI 課程問答平台：教師上傳課程影片或貼 YouTube 連結，系統�
 - AI：Google Gemini（回答、語音轉文字、語意向量），供應商與模型可在管理後台切換
 - 部署：Docker Compose + Cloudflare Tunnel，安全預設
 
-架構圖與資料模型見 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)，部署與維運見 [docs/DEPLOY.md](docs/DEPLOY.md)。
+架構圖與資料模型見 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)，部署與維運見 [docs/DEPLOY.md](docs/DEPLOY.md)，專案決策與開發紀錄見 [docs/PROJECT-LOG.md](docs/PROJECT-LOG.md)。
 
 ## 功能
 | 範圍 | 說明 |
