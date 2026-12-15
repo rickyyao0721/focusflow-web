@@ -57,12 +57,12 @@ function CourseForm({ isAdmin, teachers, onCreated }) {
   );
 }
 
-function CourseRow({ course, onChange, onRoster }) {
+function CourseRow({ course, isAdmin, teachers, onChange, onRoster }) {
   const [editing, setEditing] = useState(false);
-  const [f, setF] = useState({ title: course.title, description: course.description });
+  const [f, setF] = useState({ title: course.title, description: course.description, teacherId: String(course.teacherId) });
   const [err, setErr] = useState(null);
   const run = async (fn) => { setErr(null); try { await fn(); onChange(); } catch (e) { setErr(e.message); } };
-  const save = (e) => { e.preventDefault(); run(async () => { await patch(`/api/courses/${course.id}`, f); setEditing(false); }); };
+  const save = (e) => { e.preventDefault(); run(async () => { await patch(`/api/courses/${course.id}`, { title: f.title, description: f.description, ...(isAdmin && f.teacherId !== String(course.teacherId) ? { teacherId: f.teacherId } : {}) }); setEditing(false); }); };
   const remove = () => {
     if (window.confirm(`確定刪除「${course.title}」？課程與全部修課紀錄將一併刪除，無法復原。`)) run(() => del(`/api/courses/${course.id}`));
   };
@@ -72,6 +72,14 @@ function CourseRow({ course, onChange, onRoster }) {
         <form onSubmit={save}>
           <label>課程名稱<input required maxLength={100} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></label>
           <label>課程說明<textarea rows={2} maxLength={2000} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></label>
+          {isAdmin && (
+            <label>授課教師
+              <select required value={f.teacherId} onChange={(e) => setF({ ...f, teacherId: e.target.value })}>
+                {!teachers.some((t) => String(t.id) === f.teacherId) && <option value={f.teacherId}>{course.teacher?.name ?? '目前教師'}（非教師帳號，請改選）</option>}
+                {teachers.map((t) => <option key={t.id} value={t.id}>{t.name}（{t.email}）</option>)}
+              </select>
+            </label>
+          )}
           <div className="row"><button className="btn primary">儲存</button><button type="button" className="btn" onClick={() => setEditing(false)}>取消</button></div>
         </form>
       ) : (
@@ -124,7 +132,7 @@ export default function Courses() {
       {error && <ErrorState error={error} onRetry={load} />}
       {items && (isStaff
         ? (items.length === 0 ? <Empty title="尚未建立課程" hint="建立課程、加入修課名單並發布後，學生才看得到。" />
-          : <ul className="course-list">{items.map((c) => <CourseRow key={c.id} course={c} onChange={load} onRoster={setRoster} />)}</ul>)
+          : <ul className="course-list">{items.map((c) => <CourseRow key={c.id} course={c} isAdmin={isAdmin} teachers={teachers} onChange={load} onRoster={setRoster} />)}</ul>)
         : <StudentCourses items={items} />)}
       {roster && <EnrollmentManager course={roster} onClose={() => setRoster(null)} onChanged={load} />}
     </>

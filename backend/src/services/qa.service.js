@@ -140,6 +140,7 @@ export async function askQuestion({ user, courseId, question, history = [], sour
   try {
     vec = await providers.embedding.embed(q);
   } catch (e) {
+    console.error('[qa] embedding provider failed:', e?.code ?? e?.name, e?.status ?? '', String(e?.detail ?? e?.message ?? '').slice(0, 200));
     await record(user, course, q, source, { status: 'failed', aiCalled: true, errorCode: 'EMBEDDING_PROVIDER_ERROR' });
     throw new AppError(502, 'EMBEDDING_PROVIDER_ERROR', '向量服務暫時無法使用，請稍後重試');
   }
